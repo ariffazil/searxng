@@ -1,20 +1,41 @@
 version: '3.8'
-# ISOLATED — do NOT use —remove-orphans (project scoped to searxng/)
+# ISOLATED — do NOT use --remove-orphans (project scoped to searxng/)
 # All federation infra lives in separate compose projects
 services:
   searxng:
     image: searxng/searxng:latest
     container_name: searxng
+    depends_on:
+      - redis
     ports:
       - "127.0.0.1:8080:8080"
     environment:
-      - SEARXNG_SECRET=0eb4ed5dc2fcfa6829d9b1991e33d7f1f5726fadf41f4ebb8995d7bc881173f5
-      - SEARXNG_BASE_URL=http://localhost:8080
+      - SEARXNG_SECRET=${SEARXNG_SECRET:?SEARXNG_SECRET must be set}
+      - SEARXNG_BASE_URL=https://mcp.arif-fazil.com/searxng
     volumes:
       - ./settings.yml:/etc/searxng/settings.yml:ro
+      - ./limiter.toml:/etc/searxng/limiter.toml:ro
+      - searxng-redis-run:/run/redis-searxng
     restart: unless-stopped
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:8080/search?q=test&format=json"]
+      test: ["CMD", "wget", "-q", "--spider", "http://localhost:8080/search?q=test&format=json"]
       interval: 30s
       timeout: 10s
       retries: 3
+  redis:
+    image: redis:7-alpine
+    container_name: searxng-redis
+    command: sh -c "chmod 777 /run/redis-searxng && exec redis-server --unixsocket /run/redis-searxng/redis.sock --unixsocketperm 766"
+    volumes:
+      - searxng-redis-data:/data
+      - searxng-redis-run:/run/redis-searxng
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -s /run/redis-searxng/redis.sock ping"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+volumes:
+  searxng-redis-data:
+  searxng-redis-run:
